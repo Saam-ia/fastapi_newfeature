@@ -1,0 +1,71 @@
+x-common-fastapi-healthcheck: &common-fastapi-healthcheck
+  test:
+    [
+      "CMD-SHELL",
+      "wget --quiet --tries=1 --spider http://localhost:8000/ || exit 1",
+    ]
+  interval: 5s
+  timeout: 5s
+  retries: 3
+  start_period: 10s
+x-common-restart-policy: &common-restart-policy "no"
+
+services:
+
+  postgres_service:
+    image: postgres:15.3-alpine3.18
+    container_name: issm_postgres_service
+    volumes:
+      - ./database/postgres:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=${POSTGRES_DATABASE_NAME}
+      - POSTGRES_USER=${POSTGRES_DATABASE_USERNAME}
+      - POSTGRES_PASSWORD=${POSTGRES_DATABASE_PASSWORD}
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: *common-restart-policy
+
+  mongo-db:
+    image: mongo:latest
+    container_name: mongo_db
+    volumes:
+      - ./database/mongo:/data/db
+    env_file:
+      - .env
+    ports:
+      - "27017:27017"
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    restart: *common-restart-policy
+
+  user-service:
+    build:
+      context: .
+      dockerfile: user-service/Dockerfile
+      target: user-service
+    container_name: issm_user_service
+    ports:
+      - "8111:8000"
+    volumes:
+      - ./user-service:/home/issm/app/user-service/
+    healthcheck: *common-fastapi-healthcheck
+    depends_on:
+      postgres_service:
+        condition: service_healthy
+    env_file:
+      - .env
+    restart: *common-restart-policy
+
+
+#networks:
+#  default:
+#    name: server-network
